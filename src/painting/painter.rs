@@ -986,9 +986,8 @@ impl Painter {
         for line in messages {
             self.stdout.queue(Print(&erase_line))?;
             // Note: we don't use `print_line` here because we don't want to
-            // flush right now. The subsequent repaint of the prompt will cause
-            // immediate flush anyways. And if we flush here, every external
-            // print causes visible flicker.
+            // flush after every line (that would cause visible flicker); one
+            // flush after the whole batch suffices.
             self.stdout.queue(Print(line))?.queue(Print("\r\n"))?;
             let new_start = self.prompt_start_row.saturating_add(1);
             let height = self.screen_height();
@@ -998,6 +997,15 @@ impl Painter {
                 self.prompt_start_row = new_start;
             }
         }
+        // Flush before the caller's follow-up repaint: `repaint_buffer`'s
+        // `is_reset()` asks the terminal for the real cursor position, and
+        // with these prints still buffered the terminal answers with the
+        // PRE-print position. That reads as "the screen was reset", so the
+        // repaint recovers with a screenful of newlines and repaints the
+        // prompt at the top — scrolling the just-printed message (and
+        // everything else on screen) out of view whenever the prompt wasn't
+        // already on the last rows.
+        self.stdout.flush()?;
         Ok(())
     }
 
